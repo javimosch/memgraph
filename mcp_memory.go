@@ -297,8 +297,8 @@ func mcpEdit(cfg *Config, args map[string]any) string {
 	if s := mcpGetString(args, "session"); s != "" {
 		memory.Session = s
 	}
-	if tags := mcpGetStringSlice(args, "tags"); tags != nil {
-		memory.Tags = tags
+	if args["tags"] != nil {
+		memory.Tags = mcpGetStringSlice(args, "tags")
 	}
 
 	if err := writeMemoryBytes(memoryFile, []byte(formatMemoryFile(memory))); err != nil {

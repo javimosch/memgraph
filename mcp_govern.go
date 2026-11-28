@@ -54,10 +54,13 @@ func mcpSupersede(cfg *Config, args map[string]any) string {
 			memoryType = oldMemory.Type
 		}
 		tags := mcpGetStringSlice(args, "tags")
-		if len(tags) == 0 {
+		if args["tags"] == nil {
 			tags = oldMemory.Tags
 		}
-		newID = writeSupersedingMemory(cfg, text, memoryType, oldMemory.Project, oldMemory.Session, tags, oldMemory.Local)
+		newID, err = writeSupersedingMemory(cfg, text, memoryType, oldMemory.Project, oldMemory.Session, tags, oldMemory.Local)
+		if err != nil {
+			return fmt.Sprintf("Cannot write the replacement memory, so nothing was done: %v", err)
+		}
 	default:
 		return "Error: replacement required — pass 'with' (existing memory ID) or 'text' (new content)"
 	}
@@ -72,6 +75,7 @@ func mcpSupersede(cfg *Config, args map[string]any) string {
 		Snapshot:  snapshotOf(oldMemory),
 	}
 	if err := appendLedger(cfg, entry); err != nil {
+		removeReplacement(cfg, newID, mcpGetString(args, "text") != "")
 		return fmt.Sprintf("Cannot append to ledger, refusing to supersede: %v", err)
 	}
 

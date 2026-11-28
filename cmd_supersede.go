@@ -87,7 +87,12 @@ func handleSupersede(cfg *Config) {
 		if session == "" {
 			session = "default"
 		}
-		newID = writeSupersedingMemory(cfg, newText, memoryType, project, session, tags, oldMemory.Local)
+		var err error
+		newID, err = writeSupersedingMemory(cfg, newText, memoryType, project, session, tags, oldMemory.Local)
+		if err != nil {
+			errorResponse(92, "resource_error", fmt.Sprintf("Cannot write the replacement memory, so nothing was done: %v", err), false)
+			os.Exit(92)
+		}
 	default:
 		errorResponse(80, "missing_argument", "Replacement required: pass --with <existing-id> or --text <content>", false)
 		os.Exit(80)
@@ -106,6 +111,7 @@ func handleSupersede(cfg *Config) {
 		Snapshot:  snapshotOf(oldMemory),
 	}
 	if err := appendLedger(cfg, entry); err != nil {
+		removeReplacement(cfg, newID, opts.With == "")
 		errorResponse(110, "ledger_error", fmt.Sprintf("Cannot append to ledger, refusing to supersede: %v", err), false)
 		os.Exit(110)
 	}
@@ -139,7 +145,7 @@ func handleSupersede(cfg *Config) {
 // writeSupersedingMemory stores the replacement without printing, since the
 // supersede command owns the output.
 // A replacement for a local-only memory stays local.
-func writeSupersedingMemory(cfg *Config, content, memoryType, project, session string, tags []string, local bool) string {
+func writeSupersedingMemory(cfg *Config, content, memoryType, project, session string, tags []string, local bool) (string, error) {
 	timestamp := time.Now().UTC()
 	memoryID := fmt.Sprintf("%d", timestamp.UnixNano())
 	filePath := filepath.Join(cfg.MemoryDir, fmt.Sprintf("memory_%s.md", memoryID))
@@ -167,10 +173,16 @@ func writeSupersedingMemory(cfg *Config, content, memoryType, project, session s
 
 	_ = os.MkdirAll(cfg.MemoryDir, 0755)
 	if err := writeMemoryBytes(filePath, []byte(formatMemoryFile(memory))); err != nil {
-		errorResponse(92, "resource_error", fmt.Sprintf("Failed to write replacement memory: %v", err), false)
-		os.Exit(92)
+		return "", err
 	}
-	return memoryID
+	return memoryID, nil
+}
+
+// removeReplacement removes the memory a supersede wrote before it failed.
+func removeReplacement(cfg *Config, id string, written bool) {
+	if written {
+		_ = os.Remove(filepath.Join(cfg.MemoryDir, "memory_"+id+".md"))
+	}
 }
 
 func handleLedger(cfg *Config) {

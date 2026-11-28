@@ -240,7 +240,7 @@ func upsertFileSection(path, heading, sectionContent string) error {
 		}
 		section := strings.TrimRight(sectionContent, "\n")
 		result := append(append(append([]string{}, lines[:start]...), section, ""), lines[end:]...)
-		return os.WriteFile(path, []byte(strings.Join(result, "\n")), 0644)
+		return replaceFile(path, []byte(strings.Join(result, "\n")), 0644)
 	}
 
 	// Append new section
@@ -248,5 +248,5 @@ func upsertFileSection(path, heading, sectionContent string) error {
 		existing += "\n"
 	}
 	content := existing + "\n" + sectionContent + "\n"
-	return os.WriteFile(path, []byte(content), 0644)
+	return replaceFile(path, []byte(content), 0644)
 }

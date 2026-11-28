@@ -98,13 +98,10 @@ func (reg *ProjectRegistry) save() error {
 		return err
 	}
 	path := registryPath()
-	if target, err := filepath.EvalSymlinks(path); err == nil {
-		path = target // keep a linked registry linked
-	}
 	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
 		return err
 	}
-	return fsx.WriteFileAtomic(path, data, 0644)
+	return replaceFile(path, data, 0644)
 }
 
 // sameDir reports whether two paths name one directory.

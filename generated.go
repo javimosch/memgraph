@@ -20,6 +20,10 @@ func isGeneratedFile(path string) bool {
 	if savedMemoryFile.MatchString(name) {
 		return false
 	}
+	// A link is someone's, whatever it leads to.
+	if info, err := os.Lstat(path); err != nil || !info.Mode().IsRegular() {
+		return false
+	}
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return false

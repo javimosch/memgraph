@@ -14,11 +14,11 @@ var errBridgeExists = errors.New("the file already exists with other content, so
 
 // writeBridgeFile creates path. These are files an agent's user writes in too,
 // so one that already exists with other content is never replaced.
-func writeBridgeFile(path, content string) (err error) {
+func writeBridgeFile(path, content string) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
 		return err
 	}
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0644)
+	err := createFile(path, []byte(content), 0644)
 	if errors.Is(err, fs.ErrExist) {
 		old, err := os.ReadFile(path)
 		if err != nil {
@@ -29,11 +29,6 @@ func writeBridgeFile(path, content string) (err error) {
 		}
 		return nil
 	}
-	if err != nil {
-		return err
-	}
-	defer func() { err = errors.Join(err, f.Close()) }()
-	_, err = f.WriteString(content)
 	return err
 }
 

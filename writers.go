@@ -21,5 +21,5 @@ func lockMemoryDir(cfg *Config) (unlock func()) {
 
 // writeMemoryBytes replaces a memory file atomically.
 func writeMemoryBytes(path string, data []byte) error {
-	return fsx.WriteFileAtomic(path, data, 0644)
+	return replaceFile(path, data, 0644)
 }

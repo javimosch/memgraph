@@ -202,21 +202,157 @@ func TestMCPAcceptsListedArguments(t *testing.T) {
 		}
 		return args
 	}
+	allowed := func(args map[string]any) map[string]any {
+		for name, values := range mcpValues {
+			if args[name] != nil {
+				args[name] = values[0]
+			}
+		}
+		return args
+	}
 	for _, null := range []bool{false, true} {
 		for tool, params := range mcpToolParams {
 			if tool != "memgraph_admin" {
-				if err := checkMCPCall(tool, fill(params, null)); err != nil {
+				args := allowed(fill(params, null))
+				if tool == "memgraph_supersede" {
+					// Either text, with what describes it, or with.
+					delete(args, "with")
+					if null {
+						args["text"] = "x"
+					}
+				}
+				if err := checkMCPCall(tool, args); err != nil {
 					t.Error(err)
 				}
 			}
 		}
 		for command, params := range mcpAdminParams {
-			args := fill(params, null)
+			args := allowed(fill(params, null))
 			if command == "attach" && !null {
 				args["mode"] = "rebind"
 			}
 			if err := checkMCPCall("memgraph_admin", map[string]any{"command": command, "args": args}); err != nil {
 				t.Error(err)
+			}
+		}
+	}
+}
+
+// A value outside the advertised list, or an empty string where it would mean
+// something else, is not what the caller asked for.
+func TestMCPWritesRefuseValuesOutsideTheLists(t *testing.T) {
+	save := func(extra map[string]any) func(string, string) mcpCall {
+		return func(string, string) mcpCall {
+			args := map[string]any{"text": "x"}
+			for k, v := range extra {
+				args[k] = v
+			}
+			return mcpCall{"memgraph_save", args}
+		}
+	}
+	onMemory := func(tool string, extra map[string]any) func(string, string) mcpCall {
+		return func(id, _ string) mcpCall {
+			args := map[string]any{"id": id}
+			for k, v := range extra {
+				args[k] = v
+			}
+			return mcpCall{tool, args}
+		}
+	}
+	adm := func(command string, args map[string]any) func(string, string) mcpCall {
+		return func(string, string) mcpCall { return admin(command, args) }
+	}
+	refused(t, map[string]func(string, string) mcpCall{
+		"save, unknown type":       save(map[string]any{"type": "feedbak"}),
+		"save, empty type":         save(map[string]any{"type": ""}),
+		"save, empty project":      save(map[string]any{"project": ""}),
+		"save, blank project":      save(map[string]any{"project": "  "}),
+		"edit, unknown type":       onMemory("memgraph_edit", map[string]any{"text": "x", "type": "notes"}),
+		"edit, empty project":      onMemory("memgraph_edit", map[string]any{"text": "x", "project": ""}),
+		"edit, empty session":      onMemory("memgraph_edit", map[string]any{"text": "x", "session": ""}),
+		"delete, empty project":    onMemory("memgraph_delete", map[string]any{"project": ""}),
+		"supersede, unknown type":  onMemory("memgraph_supersede", map[string]any{"text": "x", "type": "x"}),
+		"supersede, empty project": onMemory("memgraph_supersede", map[string]any{"text": "x", "project": ""}),
+		"import, unknown type":     adm("import", map[string]any{"data": `[{"text":"x"}]`, "type": "x"}),
+		"import, empty project":    adm("import", map[string]any{"data": `[{"text":"x"}]`, "project": ""}),
+		"demo, empty project":      adm("demo", map[string]any{"project": ""}),
+		"init, empty project":      adm("init", map[string]any{"project": ""}),
+		"mark, empty project":      adm("verify", map[string]any{"mark": true, "project": ""}),
+		"feedback, unknown kind":   adm("feedback", map[string]any{"message": "x", "kind": "rant"}),
+	})
+}
+
+func TestMCPRefusesArgumentsThatDoNotGoTogether(t *testing.T) {
+	supersede := func(extra map[string]any) func(string, string) mcpCall {
+		return func(id, _ string) mcpCall {
+			args := map[string]any{"id": id}
+			for k, v := range extra {
+				args[k] = v
+			}
+			return mcpCall{"memgraph_supersede", args}
+		}
+	}
+	adm := func(command string, args map[string]any) func(string, string) mcpCall {
+		return func(string, string) mcpCall { return admin(command, args) }
+	}
+	refused(t, map[string]func(string, string) mcpCall{
+		"text and with":       supersede(map[string]any{"text": "x", "with": "1"}),
+		"neither":             supersede(map[string]any{}),
+		"empty text and with": supersede(map[string]any{"text": "", "with": "1"}),
+		"with and type":       supersede(map[string]any{"with": "1", "type": "user"}),
+		"with and tags":       supersede(map[string]any{"with": "1", "tags": []any{"a"}}),
+		"rebind, no scope":    adm("attach", map[string]any{"name": "n", "mode": "rebind"}),
+		"remove, with scope":  adm("attach", map[string]any{"name": "n", "mode": "remove", "from_scope": "s"}),
+	})
+}
+
+// What a read accepts, and what a write still accepts, stays working.
+func TestMCPStillAcceptsOrdinaryCalls(t *testing.T) {
+	b := newBox(t)
+	id := b.save("keep me", "--tags", "a,b")
+	for name, call := range map[string]mcpCall{
+		"read with empty project":     {"memgraph_recall", map[string]any{"query": "keep", "project": ""}},
+		"verify without marking":      admin("verify", map[string]any{"project": ""}),
+		"null project on a write":     {"memgraph_save", map[string]any{"text": "y", "project": nil}},
+		"delete with an empty reason": {"memgraph_delete", map[string]any{"id": "1", "reason": ""}},
+	} {
+		if reply := b.mcp(call.tool, call.args); strings.Contains(reply, `"isError":true`) {
+			t.Errorf("%s: %s", name, reply)
+		}
+	}
+	// An empty list of tags clears them; it used to be ignored.
+	b.mcp("memgraph_edit", map[string]any{"id": id, "text": "keep me", "tags": []any{}})
+	if got := readString(t, b.file(id)); strings.Contains(got, "tags:") {
+		t.Errorf("tags were not cleared:\n%s", got)
+	}
+}
+
+// include_plans was echoed back as done and did nothing.
+func TestMCPGraphFromDirIncludesPlans(t *testing.T) {
+	b := newBox(t)
+	skills := skillDir(t, "alpha")
+	writeString(t, filepath.Join(b.home, "projects", "app", "task_plan.md"), "# Task Plan: websocket\n\n## Phase 1\n- [x] one\n- [ ] two\n")
+	reply := b.mcp("memgraph_admin", map[string]any{"command": "graph_from_dir", "args": map[string]any{"sync_dirs": []any{skills}, "include_plans": true}})
+	graph := readString(t, filepath.Join(b.home, ".memgraph", "skills-graph", "graph.json"))
+	if !strings.Contains(graph, "Task Plan: websocket") {
+		t.Errorf("no plan in the graph; reply: %s", reply)
+	}
+}
+
+// The values checked are the ones the tools advertise.
+func TestMCPValueListsMatchTheSchemas(t *testing.T) {
+	for _, tool := range getMCPTools() {
+		var schema struct {
+			Properties map[string]struct {
+				Enum []string `json:"enum"`
+			} `json:"properties"`
+		}
+		if err := json.Unmarshal(tool.InputSchema, &schema); err != nil {
+			t.Fatal(err)
+		}
+		for name, property := range schema.Properties {
+			if name != "command" && len(property.Enum) > 0 && !slices.Equal(property.Enum, mcpValues[name]) {
+				t.Errorf("%s.%s advertises %v, checked %v", tool.Name, name, property.Enum, mcpValues[name])
 			}
 		}
 	}

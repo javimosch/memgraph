@@ -238,8 +238,14 @@ func mcpGraphFromDir(cfg *Config, args map[string]any) string {
 		return fmt.Sprintf("Failed to build graph: %v", err)
 	}
 
+	plans := 0
+	if includePlans {
+		plans = ingestPlans(targetDir, cfg, syncDirs...)
+	}
+
 	out, _ := json.Marshal(map[string]any{
 		"status":           "built",
+		"plans":            plans,
 		"skills_indexed":   skillCount,
 		"namespaces":       namespaceCount,
 		"edges":            len(graph.Edges),

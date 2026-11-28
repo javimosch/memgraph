@@ -57,6 +57,64 @@ var mcpAdminParams = map[string]mcpParams{
 	"graph_from_dir": {"sync_dirs": mcpStrings, "include_plans": mcpBool},
 }
 
+// mcpValues lists the values an argument may take, as the tools advertise them.
+var mcpValues = map[string][]string{
+	"type":   {"user", "feedback", "project", "reference"},
+	"format": {"index", "full", "paths"},
+	"kind":   {"bug", "idea", "praise", "note"},
+}
+
+// mcpWrites reports whether a call changes memories.
+func mcpWrites(tool, command string, args map[string]any) bool {
+	switch tool {
+	case "memgraph_save", "memgraph_edit", "memgraph_delete", "memgraph_supersede":
+		return true
+	case "memgraph_admin":
+		switch command {
+		case "import", "init", "demo":
+			return true
+		case "verify":
+			mark, _ := args["mark"].(bool)
+			return mark
+		}
+	}
+	return false
+}
+
+// checkMCPValues refuses a value outside the advertised list. A write also
+// refuses an empty string where leaving the argument out would mean something
+// else: above all, an empty project means the current repository.
+func checkMCPValues(what string, writes bool, args map[string]any) error {
+	for _, name := range slices.Sorted(maps.Keys(args)) {
+		value, isString := args[name].(string)
+		if !isString {
+			continue
+		}
+		if writes && strings.TrimSpace(value) == "" && slices.Contains([]string{"project", "type", "session", "text", "with"}, name) {
+			return fmt.Errorf("%s: %q is empty, so nothing was done; leave it out or give a value", what, name)
+		}
+		allowed, listed := mcpValues[name]
+		// An empty format is the default one, which a read may ask for.
+		if listed && (value != "" || name != "format") && !slices.Contains(allowed, value) {
+			return fmt.Errorf("%s: %q must be one of %s, so nothing was done", what, name, strings.Join(allowed, ", "))
+		}
+	}
+	return nil
+}
+
+// checkSupersede wants the replacement given one way, and only what applies to
+// it: type and tags describe a new memory, not an existing one.
+func checkSupersede(args map[string]any) error {
+	newText, existing := args["text"] != nil, args["with"] != nil
+	if newText == existing {
+		return fmt.Errorf("memgraph_supersede takes either \"text\" (the new content) or \"with\" (an existing memory ID), so nothing was done")
+	}
+	if existing && (args["type"] != nil || args["tags"] != nil) {
+		return fmt.Errorf("memgraph_supersede: \"type\" and \"tags\" only go with \"text\", so nothing was done")
+	}
+	return nil
+}
+
 func (t mcpType) holds(value any) bool {
 	switch v := value.(type) {
 	case string:
@@ -108,6 +166,12 @@ func checkMCPCall(tool string, args map[string]any) error {
 		return err
 	}
 	if tool != "memgraph_admin" {
+		if err := checkMCPValues(tool, mcpWrites(tool, "", args), args); err != nil {
+			return err
+		}
+		if tool == "memgraph_supersede" {
+			return checkSupersede(args)
+		}
 		return nil
 	}
 	command, _ := args["command"].(string)
@@ -120,13 +184,20 @@ func checkMCPCall(tool string, args map[string]any) error {
 	if err := checkMCPParams(what, params, sub); err != nil {
 		return err
 	}
+	if err := checkMCPValues(what, mcpWrites(tool, command, sub), sub); err != nil {
+		return err
+	}
 	if command == "attach" {
 		mode, _ := sub["mode"].(string)
 		if !slices.Contains([]string{"", "register", "remove", "rebind"}, mode) {
 			return fmt.Errorf("%s: mode must be register, remove or rebind, so nothing was done", what)
 		}
-		if from, _ := sub["from_scope"].(string); from != "" && mode != "rebind" {
+		from, _ := sub["from_scope"].(string)
+		if from != "" && mode != "rebind" {
 			return fmt.Errorf("%s: from_scope only goes with mode rebind, so nothing was done", what)
+		}
+		if from == "" && mode == "rebind" {
+			return fmt.Errorf("%s: mode rebind needs from_scope, so nothing was done", what)
 		}
 	}
 	return nil

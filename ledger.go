@@ -3,6 +3,8 @@ package main
 import (
 	"bufio"
 	"encoding/json"
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -59,15 +61,47 @@ func appendLedger(cfg *Config, entry LedgerEntry) error {
 	if err != nil {
 		return err
 	}
-	file, err := os.OpenFile(ledgerPath(cfg), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644)
+	return appendLine(ledgerPath(cfg), line)
+}
+
+// appendLine adds one line to path, or leaves the file as it was. A last line
+// cut short by a crash is ended first, so that it does not swallow the new one.
+// The caller holds the lock of the memory dir.
+func appendLine(path string, line []byte) (err error) {
+	_, statErr := os.Lstat(path)
+	isNew := errors.Is(statErr, fs.ErrNotExist)
+	defer func() {
+		if err != nil && isNew {
+			_ = os.Remove(path)
+		}
+	}()
+	file, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_RDWR, 0644)
 	if err != nil {
 		return err
 	}
-	defer file.Close()
-	if _, err := file.Write(append(line, '\n')); err != nil {
+	defer func() { err = errors.Join(err, file.Close()) }()
+	info, err := file.Stat()
+	if err != nil {
 		return err
 	}
-	return file.Sync()
+	size := info.Size()
+	data := append(append([]byte{}, line...), '\n')
+	if size > 0 {
+		last := make([]byte, 1)
+		if _, err := file.ReadAt(last, size-1); err != nil {
+			return err
+		}
+		if last[0] != '\n' {
+			data = append([]byte{'\n'}, data...)
+		}
+	}
+	if _, err := file.Write(data); err != nil {
+		return errors.Join(err, file.Truncate(size))
+	}
+	if err := file.Sync(); err != nil {
+		return errors.Join(err, file.Truncate(size))
+	}
+	return nil
 }
 
 // readLedger returns entries oldest-first. Malformed lines are skipped rather
