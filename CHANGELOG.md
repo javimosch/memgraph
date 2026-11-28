@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.12.5 — no half-written files, and MCP values are checked
+
+- Fixed: a write that stopped part way, from a crash or a full disk, could leave
+  `AGENTS.md`, `graph.json` or `config.json` cut short or empty. Files are now
+  written whole and then put in place.
+- Fixed: a ledger entry that did not fit left half a line, and the next entry
+  could not be read. An entry is now added whole or not at all, and a line cut
+  short earlier no longer swallows the next one.
+- Fixed: a `supersede` that failed could leave the new memory behind, and over
+  MCP a failed write ended the server.
+- Fixed: rewriting a memory replaced a symbolic link with a file, and a skill
+  graph build could write through a link to a file outside its folder. Links now
+  stay links.
+- **Changed:** a read-only file is left as it is, and the command fails. A
+  rewritten file keeps its permissions.
+- **Changed:** over MCP, a `type` or `kind` outside the advertised values (and
+  such a `format`), an empty `project`, `type`, `session`, `text` or `with` on a
+  write, `supersede` with both or neither of `text` and `with` (or `type` or
+  `tags` with `with`), and `attach` rebind without `from_scope` are refused.
+- Fixed: over MCP, an empty list of `tags` now clears them, and `include_plans`
+  of `graph_from_dir` now indexes plans. Both used to be ignored.
+
 ## 1.12.4 — MCP refuses what it does not understand
 
 - **Fixed:** MCP tools ignored arguments they did not know, so

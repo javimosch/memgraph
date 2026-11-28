@@ -23,6 +23,16 @@ directories it finds. Multiple comma-separated paths are supported.
 
 ## Key Caveats
 
+### Writing files
+- **Never `os.WriteFile`** (a test checks). Use `replaceFile` to give a file new
+  content and `createFile` for one that must not exist yet (`userfile.go`). Both
+  write the whole file first; `replaceFile` follows links, keeps permissions and
+  refuses read-only files.
+- Add to the ledger only with `appendLine`, under the memory dir lock.
+- `ulimit -f` in a test stops a write part way (`userfile_test.go`).
+- An MCP argument with a fixed set of values goes in `mcpValues`, and a new tool
+  that writes in `mcpWrites`.
+
 ### Targets of a write (`guard.go`, `frontmatter.go`)
 - **A new MCP argument must be added to `mcpToolParams` or `mcpAdminParams`**
   (`mcpargs.go`), or the call is refused.

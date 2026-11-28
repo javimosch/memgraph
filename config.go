@@ -2,7 +2,9 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -51,9 +53,10 @@ func getGitRemoteURL() string {
 
 // normalizeRemoteURL strips protocol, auth, and .git suffix from a remote URL
 // to produce a stable scope key. Examples:
-//   git@github.com:javimosch/memgraph.git  →  github.com-javimosch-memgraph
-//   https://github.com/javimosch/memgraph  →  github.com-javimosch-memgraph
-//   ssh://git@gitlab.com/foo/bar.git       →  gitlab.com-foo-bar
+//
+//	git@github.com:javimosch/memgraph.git  →  github.com-javimosch-memgraph
+//	https://github.com/javimosch/memgraph  →  github.com-javimosch-memgraph
+//	ssh://git@gitlab.com/foo/bar.git       →  gitlab.com-foo-bar
 func normalizeRemoteURL(url string) string {
 	s := url
 	// Strip protocol prefix
@@ -142,11 +145,16 @@ func loadGlobalConfig() GlobalConfig {
 		},
 	}
 
-	if data, err := os.ReadFile(configPath); err == nil {
+	data, err := os.ReadFile(configPath)
+	switch {
+	case err == nil:
 		_ = json.Unmarshal(data, &config)
-	} else if err := os.MkdirAll(globalDir, 0755); err == nil {
-		configData, _ := json.MarshalIndent(config, "", "  ")
-		_ = os.WriteFile(configPath, configData, 0644)
+	// Only a missing file is written: one that cannot be read stays as it is.
+	case errors.Is(err, fs.ErrNotExist):
+		if err := os.MkdirAll(globalDir, 0755); err == nil {
+			configData, _ := json.MarshalIndent(config, "", "  ")
+			_ = createFile(configPath, configData, 0644)
+		}
 	}
 
 	return config

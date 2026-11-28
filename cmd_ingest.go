@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -18,9 +19,9 @@ func ensureMemoryDir(memoryPath string) error {
 		return err
 	}
 	indexPath := filepath.Join(memoryPath, "MEMORY.md")
-	if _, err := os.Stat(indexPath); os.IsNotExist(err) {
+	if _, err := os.Lstat(indexPath); os.IsNotExist(err) {
 		content := "# Memory Index\nThis file contains pointers to all project memories.\nLast updated: " + time.Now().Format(time.RFC3339) + "\n\n"
-		if err := os.WriteFile(indexPath, []byte(content), 0644); err != nil {
+		if err := createFile(indexPath, []byte(content), 0644); err != nil && !errors.Is(err, fs.ErrExist) {
 			return err
 		}
 	}
@@ -405,7 +406,7 @@ func writeSkillGraph(skills []skillInput, targetDir string, cfg *Config) (*skill
 	skillCount := 0
 	for _, node := range graph.Nodes {
 		outPath := filepath.Join(targetDir, "memory_"+node.ID+".md")
-		if err := os.WriteFile(outPath, []byte(formatMemoryFile(node)), 0644); err != nil {
+		if err := replaceFile(outPath, []byte(formatMemoryFile(node)), 0644); err != nil {
 			return nil, 0, 0, fmt.Errorf("failed to write memory file: %w", err)
 		}
 		if node.Type == "namespace" {
@@ -418,7 +419,6 @@ func writeSkillGraph(skills []skillInput, targetDir string, cfg *Config) (*skill
 	if err := saveGraphIndex(targetDir, graph); err != nil {
 		return nil, 0, 0, fmt.Errorf("failed to write graph index: %w", err)
 	}
-
 
 	return graph, skillCount, namespaceCount, nil
 }
@@ -458,13 +458,13 @@ func handleGraphFromDir(cfg *Config) {
 
 		if jsonOutput {
 			json.NewEncoder(os.Stdout).Encode(map[string]interface{}{
-				"sources":     dirs,
-				"target":      targetDir,
-				"skills":      skillCount,
-				"namespaces":  namespaceCount,
-				"plans":       planCount,
-				"nodes":       len(graph.Nodes),
-				"edges":       len(graph.Edges),
+				"sources":    dirs,
+				"target":     targetDir,
+				"skills":     skillCount,
+				"namespaces": namespaceCount,
+				"plans":      planCount,
+				"nodes":      len(graph.Nodes),
+				"edges":      len(graph.Edges),
 			})
 		} else {
 			fmt.Printf("Ingested %d skills from %d directories into %s\n", skillCount, len(dirs), targetDir)

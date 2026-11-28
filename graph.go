@@ -277,7 +277,7 @@ func saveGraphIndex(memoryPath string, graph *skillGraph) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(memoryPath, "graph.json"), data, 0644)
+	return replaceFile(filepath.Join(memoryPath, "graph.json"), data, 0644)
 }
 
 func loadGraphIndex(memoryPath string) (*GraphIndex, error) {
