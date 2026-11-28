@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.12.5 — no half-written files, and MCP values are checked
 
 - Fixed: a write that stopped part way, from a crash or a full disk, could leave
   `AGENTS.md`, `graph.json` or `config.json` cut short or empty. Files are now
