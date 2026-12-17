@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -43,11 +44,28 @@ type CommandOptions struct {
 	Reason            string
 	Since             string
 	IncludeSuperseded bool
+
+	// Invalid holds the first flag value that was rejected, so the command
+	// fails before it reads or writes anything.
+	Invalid error
+}
+
+var validMemoryTypes = []string{"user", "feedback", "project", "reference"}
+var validRecallFormats = []string{"index", "full", "paths"}
+var validWeightKeys = []string{"tfidf", "phrase", "exact", "recency24h", "recency7d", "type", "tag"}
+
+func invalidFlagValue(flag, value, valid string) error {
+	return fmt.Errorf("%s %q is not valid: use %s", flag, value, valid)
 }
 
 func parseCommandArgs(args []string) ([]string, CommandOptions) {
 	var positional []string
 	var opts CommandOptions
+	setInvalid := func(err error) {
+		if opts.Invalid == nil {
+			opts.Invalid = err
+		}
+	}
 
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
@@ -71,9 +89,15 @@ func parseCommandArgs(args []string) ([]string, CommandOptions) {
 				opts.MemoryType = args[i+1]
 				i++
 			}
+			if !slices.Contains(validMemoryTypes, opts.MemoryType) {
+				setInvalid(invalidFlagValue("--type", opts.MemoryType, "one of "+strings.Join(validMemoryTypes, ", ")))
+			}
 			continue
 		case strings.HasPrefix(arg, "--type="):
 			opts.MemoryType = strings.TrimPrefix(arg, "--type=")
+			if !slices.Contains(validMemoryTypes, opts.MemoryType) {
+				setInvalid(invalidFlagValue("--type", opts.MemoryType, "one of "+strings.Join(validMemoryTypes, ", ")))
+			}
 			continue
 		case arg == "--project":
 			opts.ProjectSet = true
@@ -89,25 +113,43 @@ func parseCommandArgs(args []string) ([]string, CommandOptions) {
 		case arg == "--tags":
 			opts.TagsSet = true
 			if i+1 < len(args) && !strings.HasPrefix(args[i+1], "--") {
-				opts.Tags = parseTagsValue(args[i+1])
+				raw := args[i+1]
+				opts.Tags = parseTagsValue(raw)
 				i++
+				if raw != "" && len(opts.Tags) == 0 {
+					setInvalid(invalidFlagValue("--tags", raw, "at least one non-empty tag"))
+				}
+			} else {
+				setInvalid(fmt.Errorf("--tags needs a value: use comma-separated tags"))
 			}
 			continue
 		case strings.HasPrefix(arg, "--tags="):
 			opts.TagsSet = true
-			opts.Tags = parseTagsValue(strings.TrimPrefix(arg, "--tags="))
+			raw := strings.TrimPrefix(arg, "--tags=")
+			opts.Tags = parseTagsValue(raw)
+			if raw != "" && len(opts.Tags) == 0 {
+				setInvalid(invalidFlagValue("--tags", raw, "at least one non-empty tag"))
+			}
 			continue
 		case arg == "--limit":
 			if i+1 < len(args) && !strings.HasPrefix(args[i+1], "--") {
-				if n, err := strconv.Atoi(args[i+1]); err == nil && n >= 0 {
-					opts.Limit = n
-				}
+				raw := args[i+1]
 				i++
+				if n, err := strconv.Atoi(raw); err == nil && n > 0 {
+					opts.Limit = n
+				} else {
+					setInvalid(invalidFlagValue("--limit", raw, "a positive integer"))
+				}
+			} else {
+				setInvalid(fmt.Errorf("--limit needs a value: use a positive integer"))
 			}
 			continue
 		case strings.HasPrefix(arg, "--limit="):
-			if n, err := strconv.Atoi(strings.TrimPrefix(arg, "--limit=")); err == nil && n >= 0 {
+			raw := strings.TrimPrefix(arg, "--limit=")
+			if n, err := strconv.Atoi(raw); err == nil && n > 0 {
 				opts.Limit = n
+			} else {
+				setInvalid(invalidFlagValue("--limit", raw, "a positive integer"))
 			}
 			continue
 		case arg == "--host":
@@ -195,10 +237,16 @@ func parseCommandArgs(args []string) ([]string, CommandOptions) {
 				opts.Format = args[i+1]
 				i++
 			}
+			if !slices.Contains(validRecallFormats, opts.Format) {
+				setInvalid(invalidFlagValue("--format", opts.Format, "one of "+strings.Join(validRecallFormats, ", ")))
+			}
 			continue
 		case strings.HasPrefix(arg, "--format="):
 			opts.FormatSet = true
 			opts.Format = strings.TrimPrefix(arg, "--format=")
+			if !slices.Contains(validRecallFormats, opts.Format) {
+				setInvalid(invalidFlagValue("--format", opts.Format, "one of "+strings.Join(validRecallFormats, ", ")))
+			}
 			continue
 		case arg == "--tag-only":
 			opts.TagOnly = true
@@ -207,10 +255,18 @@ func parseCommandArgs(args []string) ([]string, CommandOptions) {
 			if i+1 < len(args) && !strings.HasPrefix(args[i+1], "--") {
 				opts.WeightsJSON = args[i+1]
 				i++
+				if _, err := parseSearchWeightsJSON(opts.WeightsJSON); err != nil {
+					setInvalid(invalidFlagValue("--weights", opts.WeightsJSON, "a JSON object with keys "+strings.Join(validWeightKeys, ", ")))
+				}
+			} else {
+				setInvalid(fmt.Errorf("--weights needs a value: use a JSON object with keys %s", strings.Join(validWeightKeys, ", ")))
 			}
 			continue
 		case strings.HasPrefix(arg, "--weights="):
 			opts.WeightsJSON = strings.TrimPrefix(arg, "--weights=")
+			if _, err := parseSearchWeightsJSON(opts.WeightsJSON); err != nil {
+				setInvalid(invalidFlagValue("--weights", opts.WeightsJSON, "a JSON object with keys "+strings.Join(validWeightKeys, ", ")))
+			}
 			continue
 		case arg == "--from-scope":
 			if i+1 < len(args) && !strings.HasPrefix(args[i+1], "--") {
@@ -304,12 +360,40 @@ func parseTagsValue(value string) []string {
 	return tags
 }
 
-func parseSearchWeightsJSON(s string) (SearchWeights, bool) {
-	var w SearchWeights
-	if err := json.Unmarshal([]byte(s), &w); err != nil {
-		return SearchWeights{}, false
+func parseSearchWeightsJSON(s string) (SearchWeights, error) {
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(s), &raw); err != nil {
+		return SearchWeights{}, err
 	}
-	return w, true
+	if raw == nil {
+		return SearchWeights{}, fmt.Errorf("weights must be a JSON object")
+	}
+	var w SearchWeights
+	for key, value := range raw {
+		var f float64
+		if err := json.Unmarshal(value, &f); err != nil {
+			return SearchWeights{}, fmt.Errorf("weight %q must be a number", key)
+		}
+		switch key {
+		case "tfidf":
+			w.TFIDF = f
+		case "phrase":
+			w.Phrase = f
+		case "exact":
+			w.Exact = f
+		case "recency24h":
+			w.Recency24h = f
+		case "recency7d":
+			w.Recency7d = f
+		case "type":
+			w.Type = f
+		case "tag":
+			w.Tag = f
+		default:
+			return SearchWeights{}, fmt.Errorf("unknown weight %q", key)
+		}
+	}
+	return w, nil
 }
 
 func mergeSearchWeights(base, override SearchWeights) SearchWeights {

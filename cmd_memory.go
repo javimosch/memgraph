@@ -38,6 +38,14 @@ func handleRemember(cfg *Config) {
 			os.Exit(85)
 		}
 	}
+	if strings.TrimSpace(content) == "" {
+		errorResponse(85, "invalid_argument", "Content required for remember command (content was blank)", false)
+		os.Exit(85)
+	}
+	if opts.TagsSet && len(opts.Tags) == 0 {
+		errorResponse(85, "invalid_argument", `--tags "" is not valid: use at least one non-empty tag`, false)
+		os.Exit(85)
+	}
 
 	session := opts.Session
 	if session == "" {
@@ -128,9 +136,12 @@ func handleRecall(cfg *Config) {
 		searchOpts.Project = ""
 	}
 	if opts.WeightsJSON != "" {
-		if w, ok := parseSearchWeightsJSON(opts.WeightsJSON); ok {
-			searchOpts.Weights = mergeSearchWeights(searchOpts.Weights, w)
+		w, err := parseSearchWeightsJSON(opts.WeightsJSON)
+		if err != nil {
+			errorResponse(85, "invalid_argument", fmt.Sprintf("--weights %q is not valid: use a JSON object with keys %s", opts.WeightsJSON, strings.Join(validWeightKeys, ", ")), false)
+			os.Exit(85)
 		}
+		searchOpts.Weights = mergeSearchWeights(searchOpts.Weights, w)
 	}
 
 	if query == "" {

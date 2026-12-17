@@ -142,6 +142,15 @@ func main() {
 		os.Exit(85)
 	}
 
+	// A flag value that is not understood is an error, not something to
+	// ignore: query, related and recommend parse their own flags.
+	if command != "query" && command != "related" && command != "recommend" {
+		if _, opts := parseCommandArgs(os.Args[2:]); opts.Invalid != nil {
+			errorResponse(85, "invalid_argument", opts.Invalid.Error(), false)
+			os.Exit(85)
+		}
+	}
+
 	if command == "cloud" && isCloudServerCommand(os.Args[2:]) {
 		handleCloudServer(os.Args[2:])
 		return
