@@ -1,6 +1,8 @@
 package main
 
 import (
+	"os"
+	"os/exec"
 	"strings"
 	"testing"
 )
@@ -82,6 +84,23 @@ func TestInvalidFlagValuesAreRejected(t *testing.T) {
 				t.Errorf("invalid command wrote a memory: %d files before, %d after", before, got)
 			}
 		})
+	}
+}
+
+// TestFeedbackContextFlagIsNotValidatedAsMemoryFlag verifies that feedback's
+// independent parser receives -context verbatim even when it looks like a
+// memory flag, instead of being rejected before submission.
+func TestFeedbackContextFlagIsNotValidatedAsMemoryFlag(t *testing.T) {
+	home := t.TempDir()
+	cmd := exec.Command(program(t), "feedback", "format failed", "-context", "--format=banana", "--json")
+	cmd.Dir = home
+	cmd.Env = []string{"HOME=" + home, "PATH=" + os.Getenv("PATH"), "FEEDBACK_RELAY=off"}
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("feedback -context failed: %v; output: %s", err, out)
+	}
+	if strings.Contains(string(out), "invalid_argument") || !strings.Contains(string(out), `"ok":true`) {
+		t.Fatalf("unexpected feedback output: %s", out)
 	}
 }
 

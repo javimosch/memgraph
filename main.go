@@ -150,8 +150,9 @@ func main() {
 	}
 
 	// A flag value that is not understood is an error, not something to
-	// ignore: query, related and recommend parse their own flags.
-	if command != "query" && command != "related" && command != "recommend" {
+	// ignore: query, related, recommend and feedback parse their own flags.
+	// In particular, feedback's -context value may itself look like a flag.
+	if command != "query" && command != "related" && command != "recommend" && command != "feedback" {
 		if _, opts := parseCommandArgs(os.Args[2:]); opts.Invalid != nil {
 			errorResponse(85, "invalid_argument", opts.Invalid.Error(), false)
 			os.Exit(85)
