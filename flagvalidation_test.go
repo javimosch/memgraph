@@ -85,6 +85,16 @@ func TestInvalidFlagValuesAreRejected(t *testing.T) {
 	}
 }
 
+// TestCloudLimitPassesChildFlagsToProgram verifies that flags meant for the
+// child program are not validated as memory flags by main().
+func TestCloudLimitPassesChildFlagsToProgram(t *testing.T) {
+	b := newBox(t)
+	code, out := b.run("cloud", "limit", "20", "sh", "-c", `printf '%s' "$1"`, "sh", "--format=%(refname)")
+	if code != 0 || out != "--format=%(refname)" {
+		t.Fatalf("cloud limit child flag: exit=%d output=%q", code, out)
+	}
+}
+
 // TestValidFlagValuesStillWork guards the accepted values.
 func TestValidFlagValuesStillWork(t *testing.T) {
 	b := newBox(t)

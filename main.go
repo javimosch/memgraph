@@ -135,6 +135,13 @@ func main() {
 		}
 	}
 
+	// Server-side cloud commands run before local flag validation: arguments
+	// after `cloud limit` belong to the child program (git), not to us.
+	if command == "cloud" && isCloudServerCommand(os.Args[2:]) {
+		handleCloudServer(os.Args[2:])
+		return
+	}
+
 	// Before anything is read or written: a command that changes things must
 	// not run when part of what was asked is not understood.
 	if err := checkWriteFlags(command, os.Args[2:]); err != nil {
@@ -149,11 +156,6 @@ func main() {
 			errorResponse(85, "invalid_argument", opts.Invalid.Error(), false)
 			os.Exit(85)
 		}
-	}
-
-	if command == "cloud" && isCloudServerCommand(os.Args[2:]) {
-		handleCloudServer(os.Args[2:])
-		return
 	}
 
 	cfg := Config{
