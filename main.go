@@ -135,6 +135,13 @@ func main() {
 		}
 	}
 
+	// Server-side cloud commands run before local flag validation: arguments
+	// after `cloud limit` belong to the child program (git), not to us.
+	if command == "cloud" && isCloudServerCommand(os.Args[2:]) {
+		handleCloudServer(os.Args[2:])
+		return
+	}
+
 	// Before anything is read or written: a command that changes things must
 	// not run when part of what was asked is not understood.
 	if err := checkWriteFlags(command, os.Args[2:]); err != nil {
@@ -142,9 +149,14 @@ func main() {
 		os.Exit(85)
 	}
 
-	if command == "cloud" && isCloudServerCommand(os.Args[2:]) {
-		handleCloudServer(os.Args[2:])
-		return
+	// A flag value that is not understood is an error, not something to
+	// ignore: query, related, recommend and feedback parse their own flags.
+	// In particular, feedback's -context value may itself look like a flag.
+	if command != "query" && command != "related" && command != "recommend" && command != "feedback" {
+		if _, opts := parseCommandArgs(os.Args[2:]); opts.Invalid != nil {
+			errorResponse(85, "invalid_argument", opts.Invalid.Error(), false)
+			os.Exit(85)
+		}
 	}
 
 	cfg := Config{
