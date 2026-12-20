@@ -424,9 +424,8 @@ func termTFIDF(index *searchDoc, tags []string, tagTerms map[string]int, term st
 }
 
 func memorySearchResult(memoryID string, memory Memory, score float64) SearchResult {
-	return SearchResult{
+	return SearchResult{Score: score, memoryDetails: memoryDetails{
 		MemoryID:   memoryID,
-		Score:      score,
 		Title:      memory.Name,
 		Content:    memory.Content,
 		MemoryType: memory.Type,
@@ -439,7 +438,7 @@ func memorySearchResult(memoryID string, memory Memory, score float64) SearchRes
 
 		Stale:        memory.Stale,
 		SupersededBy: memory.SupersededBy,
-	}
+	}}
 }
 
 // scoreMemory scores the memory of index against query. ok reports a match,

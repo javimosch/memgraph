@@ -103,6 +103,15 @@ func handleRecall(cfg *Config) {
 	} else if len(positional) > 0 {
 		query = strings.Join(positional, " ")
 	}
+	if (opts.QuerySet || len(positional) > 0) && parseQuery(query).empty() {
+		const message = "Provide a search term or filter, or omit the query to list recent memories."
+		if jsonOutput {
+			errorResponse(85, "invalid_argument", message, false)
+		} else {
+			fmt.Fprintln(os.Stderr, message)
+		}
+		os.Exit(85)
+	}
 
 	format := opts.Format
 	if !opts.FormatSet {
@@ -135,21 +144,24 @@ func handleRecall(cfg *Config) {
 
 	if query == "" {
 		results := listAllMemories(memories, searchOpts.Project, searchOpts.Session, searchOpts.Tags, opts.Limit, opts.IncludeSuperseded)
-		if format == "index" || format == "paths" {
-			printSectionIndex(results, cfg.MemoryDir, format)
-		} else {
-			if jsonOutput {
-				json.NewEncoder(os.Stdout).Encode(map[string]interface{}{
-					"count":   len(results),
-					"results": results,
-				})
-			} else {
-				fmt.Printf("All memories in %s:\n\n", cfg.MemoryDir)
-				for _, result := range results {
-					printResult(result)
-				}
-				fmt.Printf("Total memories: %d\n", len(results))
+		if jsonOutput {
+			recent := make([]*memoryDetails, len(results))
+			for i := range results {
+				recent[i] = &results[i].memoryDetails
 			}
+			response := map[string]any{"mode": "recent", "count": len(recent), "results": recent}
+			if format == "index" || format == "paths" {
+				response["format"] = format
+			}
+			json.NewEncoder(os.Stdout).Encode(response)
+		} else if format == "index" || format == "paths" {
+			printSectionIndex(results, cfg.MemoryDir, format, false)
+		} else {
+			fmt.Printf("Recent memories in %s:\n\n", cfg.MemoryDir)
+			for _, result := range results {
+				printResult(result, false)
+			}
+			fmt.Printf("Total memories: %d\n", len(results))
 		}
 		return
 	}
@@ -175,7 +187,7 @@ func handleRecall(cfg *Config) {
 	}
 
 	if format == "index" || format == "paths" {
-		printSectionIndex(results, cfg.MemoryDir, format)
+		printSectionIndex(results, cfg.MemoryDir, format, true)
 		return
 	}
 
@@ -188,7 +200,7 @@ func handleRecall(cfg *Config) {
 	} else {
 		fmt.Printf("Found %d memories matching: %s\n\n", len(results), query)
 		for _, result := range results {
-			printResult(result)
+			printResult(result, true)
 		}
 	}
 }
@@ -208,12 +220,14 @@ func listAllMemories(memories map[string]Memory, project, session string, tags [
 		if memory.SupersededBy != "" && !includeSuperseded {
 			continue
 		}
-		hoursSinceCreation := time.Since(memory.Created).Hours()
-		score := 100.0 - hoursSinceCreation
-		results = append(results, memorySearchResult(memory.ID, memory, score))
+		results = append(results, memorySearchResult(memory.ID, memory, 0))
 	}
 	sort.Slice(results, func(i, j int) bool {
-		return results[i].Score > results[j].Score
+		a, b := memories[results[i].MemoryID], memories[results[j].MemoryID]
+		if a.Created.Equal(b.Created) {
+			return a.ID > b.ID
+		}
+		return a.Created.After(b.Created)
 	})
 	if limit > 0 && len(results) > limit {
 		results = results[:limit]
@@ -221,8 +235,15 @@ func listAllMemories(memories map[string]Memory, project, session string, tags [
 	return results
 }
 
-func printResult(result SearchResult) {
-	fmt.Printf("ID: %s (score: %.2f)\n", result.MemoryID, result.Score)
+func (result SearchResult) scoreLabel(scored bool) string {
+	if !scored {
+		return ""
+	}
+	return fmt.Sprintf(" (score: %.2f)", result.Score)
+}
+
+func printResult(result SearchResult, scored bool) {
+	fmt.Printf("ID: %s%s\n", result.MemoryID, result.scoreLabel(scored))
 	fmt.Printf("Type: %s\n", result.MemoryType)
 	if result.Project != "" {
 		fmt.Printf("Project: %s\n", result.Project)
@@ -237,7 +258,7 @@ func printResult(result SearchResult) {
 // printSectionIndex outputs a compact section index instead of full content.
 // format "index" shows slug + line range + preview.
 // format "paths" shows the file path + absolute line ranges for agent read tools.
-func printSectionIndex(results []SearchResult, memoryDir, format string) {
+func printSectionIndex(results []SearchResult, memoryDir, format string, scored bool) {
 	if jsonOutput {
 		json.NewEncoder(os.Stdout).Encode(map[string]interface{}{
 			"count":   len(results),
@@ -267,7 +288,7 @@ func printSectionIndex(results []SearchResult, memoryDir, format string) {
 		if format == "paths" {
 			fmt.Println(path)
 		} else {
-			fmt.Printf("Memory %s — %q (score: %.2f)\n", result.MemoryID, result.Title, result.Score)
+			fmt.Printf("Memory %s — %q%s\n", result.MemoryID, result.Title, result.scoreLabel(scored))
 		}
 
 		for _, sec := range result.Sections {
