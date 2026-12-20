@@ -102,8 +102,12 @@ type searchDoc struct {
 }
 
 type SearchResult struct {
+	memoryDetails
+	Score float64 `json:"score"`
+}
+
+type memoryDetails struct {
 	MemoryID   string    `json:"memory_id"`
-	Score      float64   `json:"score"`
 	Title      string    `json:"title"`
 	Content    string    `json:"content"`
 	MemoryType string    `json:"memory_type"`

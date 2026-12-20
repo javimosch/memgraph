@@ -16,6 +16,9 @@ func mcpRecall(cfg *Config, args map[string]any) string {
 	if query == "" {
 		return "Error: query is required"
 	}
+	if parseQuery(query).empty() {
+		return "Error: provide a search term or filter"
+	}
 
 	projectName := mcpGetString(args, "project")
 	cfg = resolveMCPConfig(cfg, projectName)

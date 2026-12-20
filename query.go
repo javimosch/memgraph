@@ -11,6 +11,12 @@ type Query struct {
 	Fields   map[string]string
 }
 
+// An explicit phrase, prefix, exclusion or field can narrow a search even
+// when no unquoted, non-stopword terms remain.
+func (q Query) empty() bool {
+	return len(q.Must)+len(q.Exclude)+len(q.Phrases)+len(q.Prefixes)+len(q.Fields) == 0
+}
+
 func parseQuery(query string) Query {
 	query = strings.TrimSpace(query)
 	if query == "" {
