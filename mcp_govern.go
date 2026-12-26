@@ -31,7 +31,8 @@ func mcpSupersede(cfg *Config, args map[string]any) string {
 	if err != nil {
 		return fmt.Sprintf("Cannot read memory file: %v", err)
 	}
-	oldMemory := parseMemory(string(raw), filepath.Base(oldFile))
+	source := string(raw)
+	oldMemory := parseMemory(source, filepath.Base(oldFile))
 	if oldMemory.SupersededBy != "" {
 		return fmt.Sprintf("Memory %s is already superseded by %s — supersede that one instead", id, oldMemory.SupersededBy)
 	}
@@ -72,7 +73,7 @@ func mcpSupersede(cfg *Config, args map[string]any) string {
 		MemoryID:  oldMemory.ID,
 		Target:    newID,
 		Reason:    mcpGetString(args, "reason"),
-		Snapshot:  snapshotOf(oldMemory),
+		Snapshot:  snapshotOf(oldMemory, source),
 	}
 	if err := appendLedger(cfg, entry); err != nil {
 		removeReplacement(cfg, newID, mcpGetString(args, "text") != "")

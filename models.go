@@ -175,6 +175,8 @@ type LedgerSnapshot struct {
 	Created     string   `json:"created,omitempty"`
 	Content     string   `json:"content,omitempty"`
 	Local       bool     `json:"local,omitempty"`
+	// Frontmatter is the original header with its delimiters and line endings.
+	Frontmatter string `json:"frontmatter,omitempty"`
 }
 
 type ErrorResponse struct {

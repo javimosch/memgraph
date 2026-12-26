@@ -183,6 +183,43 @@ func TestRewritesKeepUnknownHeaderFields(t *testing.T) {
 	}
 }
 
+func TestDeleteLedgerKeepsOriginalFrontmatter(t *testing.T) {
+	const header = "---\r\nname: custom note\r\nmetadata:\r\n  - note\r\n" +
+		"created: March 12, 2026\r\ntags:\r\n  - testing\r\n  - retention\r\n---\r\n"
+	for _, surface := range []string{"CLI", "MCP"} {
+		t.Run(surface, func(t *testing.T) {
+			b := newBox(t)
+			id := b.save("example text")
+			path := b.file(id)
+			writeString(t, path, header+"\r\nexample text\r\n")
+
+			if surface == "CLI" {
+				if code, out := b.run("delete", id); code != 0 {
+					t.Fatalf("delete failed: %d %s", code, out)
+				}
+			} else {
+				b.mcp("memgraph_delete", map[string]any{"id": id})
+			}
+			if _, err := os.Stat(path); !os.IsNotExist(err) {
+				t.Fatalf("memory still exists after deletion: %v", err)
+			}
+
+			var entry struct {
+				Snapshot struct {
+					Frontmatter string
+				} `json:"snapshot"`
+			}
+			ledger := readString(t, filepath.Join(filepath.Dir(path), ledgerFileName))
+			if err := json.Unmarshal([]byte(ledger), &entry); err != nil {
+				t.Fatalf("read ledger: %v", err)
+			}
+			if got := entry.Snapshot.Frontmatter; got != header {
+				t.Errorf("snapshot header = %q, want %q", got, header)
+			}
+		})
+	}
+}
+
 func TestOnlyExactIDsMatch(t *testing.T) {
 	b := newBox(t)
 	b.run("demo")

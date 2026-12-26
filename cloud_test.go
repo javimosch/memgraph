@@ -21,7 +21,7 @@ func TestLocalFlagSurvivesRewritesAndMarksSnapshots(t *testing.T) {
 	if !cloudsync.IsLocalOnly([]byte(text)) {
 		t.Fatal("sync does not see the flag memgraph writes")
 	}
-	if !snapshotOf(back).Local {
+	if snapshot := snapshotOf(back, text); !snapshot.Local || !strings.Contains(snapshot.Frontmatter, "local: true\n") {
 		t.Fatal("ledger snapshot lost the flag, so the ledger would upload the content")
 	}
 	m.Local = false

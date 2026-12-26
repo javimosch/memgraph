@@ -33,7 +33,8 @@ func handleSupersede(cfg *Config) {
 		errorResponse(110, "read_error", fmt.Sprintf("Cannot read memory file: %v", err), false)
 		os.Exit(110)
 	}
-	oldMemory := parseMemory(string(raw), filepath.Base(oldFile))
+	source := string(raw)
+	oldMemory := parseMemory(source, filepath.Base(oldFile))
 
 	if oldMemory.SupersededBy != "" {
 		errorResponse(86, "already_superseded", fmt.Sprintf("Memory %s is already superseded by %s. Supersede that one instead.", oldID, oldMemory.SupersededBy), false)
@@ -108,7 +109,7 @@ func handleSupersede(cfg *Config) {
 		MemoryID:  oldMemory.ID,
 		Target:    newID,
 		Reason:    opts.Reason,
-		Snapshot:  snapshotOf(oldMemory),
+		Snapshot:  snapshotOf(oldMemory, source),
 	}
 	if err := appendLedger(cfg, entry); err != nil {
 		removeReplacement(cfg, newID, opts.With == "")
