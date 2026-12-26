@@ -335,12 +335,13 @@ func mcpDelete(cfg *Config, args map[string]any) string {
 	// Snapshot to the ledger before removing the file, so a deleted memory
 	// stays readable. A lost record is worse than a kept file: refuse.
 	if raw, err := os.ReadFile(memoryFile); err == nil {
-		deleted := parseMemory(string(raw), filepath.Base(memoryFile))
+		source := string(raw)
+		deleted := parseMemory(source, filepath.Base(memoryFile))
 		entry := LedgerEntry{
 			Action:   "delete",
 			MemoryID: deleted.ID,
 			Reason:   mcpGetString(args, "reason"),
-			Snapshot: snapshotOf(deleted),
+			Snapshot: snapshotOf(deleted, source),
 		}
 		if err := appendLedger(cfg, entry); err != nil {
 			return fmt.Sprintf("Cannot append to ledger, refusing to delete: %v", err)

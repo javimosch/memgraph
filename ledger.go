@@ -31,8 +31,8 @@ func ledgerActor() string {
 	return "unknown"
 }
 
-func snapshotOf(memory Memory) *LedgerSnapshot {
-	return &LedgerSnapshot{
+func snapshotOf(memory Memory, source string) *LedgerSnapshot {
+	snapshot := &LedgerSnapshot{
 		Name:        memory.Name,
 		Description: memory.Description,
 		Type:        memory.Type,
@@ -42,6 +42,14 @@ func snapshotOf(memory Memory) *LedgerSnapshot {
 		Content:     memory.Content,
 		Local:       memory.Local,
 	}
+	lines := strings.Split(source, "\n")
+	if open, body := frontmatter(lines); open >= 0 {
+		snapshot.Frontmatter = strings.Join(lines[open:body], "\n")
+		if body < len(lines) {
+			snapshot.Frontmatter += "\n"
+		}
+	}
+	return snapshot
 }
 
 // appendLedger is append-only by construction: O_APPEND, never truncate,

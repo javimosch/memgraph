@@ -209,12 +209,13 @@ func handleDelete(cfg *Config) {
 	// deleted memory still be read back, so losing the record is worse than
 	// keeping the file: refuse rather than delete unrecorded.
 	if raw, err := os.ReadFile(memoryFile); err == nil {
-		deleted := parseMemory(string(raw), filepath.Base(memoryFile))
+		source := string(raw)
+		deleted := parseMemory(source, filepath.Base(memoryFile))
 		entry := LedgerEntry{
 			Action:   "delete",
 			MemoryID: deleted.ID,
 			Reason:   opts.Reason,
-			Snapshot: snapshotOf(deleted),
+			Snapshot: snapshotOf(deleted, source),
 		}
 		if err := appendLedger(cfg, entry); err != nil {
 			errorResponse(110, "ledger_error", fmt.Sprintf("Cannot append to ledger, refusing to delete: %v", err), false)
