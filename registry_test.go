@@ -34,7 +34,7 @@ func TestUnregisterKeepsMemoryFiles(t *testing.T) {
 	if !reg.unregister("fleet") {
 		t.Fatal("expected fleet to unregister")
 	}
-	if reg.lookup("fleet") != "" {
+	if _, ok := reg.Projects["fleet"]; ok {
 		t.Error("alias should be gone")
 	}
 	if !dirExists(memDir) {
@@ -90,7 +90,7 @@ func TestRenamePreservesEntryAndRejectsTakenNames(t *testing.T) {
 	if !reg.rename("old", "armada") {
 		t.Fatal("rename should succeed")
 	}
-	if reg.lookup("old") != "" {
+	if _, ok := reg.Projects["old"]; ok {
 		t.Error("old alias should be gone")
 	}
 	entry := reg.Projects["armada"]
@@ -211,6 +211,77 @@ func TestRegistryRepair(t *testing.T) {
 	}
 	if w := reg.registryWarnings(); len(w) != 1 {
 		t.Errorf("the live-scope conflict must still warn after repair, got %v", w)
+	}
+}
+
+func TestAttachOutsideGitResolvesFromAnotherDirectory(t *testing.T) {
+	b := newBox(t)
+	for _, name := range []string{"alpha", "beta"} {
+		b.repo = filepath.Join(b.home, name)
+		if err := os.Mkdir(b.repo, 0755); err != nil {
+			t.Fatal(err)
+		}
+		if code, out := b.run("init", "--json"); code != 0 {
+			t.Fatal(out)
+		}
+		if code, out := b.run("attach", name, "--json"); code != 0 {
+			t.Fatal(out)
+		}
+		b.save(name+" lemon pie", "--project", name)
+	}
+	for from, want := range map[string]string{"alpha": "beta", "beta": "alpha"} {
+		code, out := b.in(filepath.Join(b.home, from), "", "recall", "lemon pie", "--project", want, "--json")
+		if code != 0 || !strings.Contains(out, want+" lemon pie") || strings.Contains(out, from+" lemon pie") {
+			t.Errorf("from %s, wanted %s: %s", from, want, out)
+		}
+	}
+}
+
+func TestRelativeRegistryPathNeedsReattachment(t *testing.T) {
+	b := newBox(t)
+	dir := filepath.Join(b.home, ".memgraph")
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "projects.json")
+	const old = `{"projects":{"beta":{"path":".memgraph","remote":"other"}}}`
+	if err := createFile(path, []byte(old), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"recall", "lemon"}, {"remember", "lemon"}} {
+		if code, out := b.run(append(args, "--project", "beta")...); code == 0 || !strings.Contains(out, "attach beta") {
+			t.Errorf("%v should explain how to reattach: %d %s", args, code, out)
+		}
+	}
+	if out := b.mcp("memgraph_list", map[string]any{"project": "beta"}); !strings.Contains(out, "attach beta") {
+		t.Errorf("MCP list should refuse the relative path: %s", out)
+	}
+	// A non-Git project need not have a global projects directory.
+	if code, out := b.run("projects", "--json"); code != 0 || !strings.Contains(out, "attach beta") {
+		t.Errorf("projects should show the warning: %d %s", code, out)
+	}
+	if out := b.mcp("memgraph_projects", nil); !strings.Contains(out, "attach beta") {
+		t.Errorf("MCP projects should show the warning: %s", out)
+	}
+	if code, out := b.run("projects", "--repair", "--json"); code != 0 || !strings.Contains(out, `"skipped":["beta"]`) {
+		t.Errorf("repair should leave beta for manual repair: %d %s", code, out)
+	}
+	if out := b.mcp("memgraph_projects", map[string]any{"repair": true}); !strings.Contains(out, "needs_manual") {
+		t.Errorf("MCP repair should leave beta for manual repair: %s", out)
+	}
+	if got := readString(t, path); got != old {
+		t.Errorf("registry rewritten using the current directory: %s", got)
+	}
+	if code, out := b.run("attach", "beta", "--memory-dir", "./notes", "--force", "--json"); code != 0 {
+		t.Fatal(out)
+	}
+	var saved ProjectRegistry
+	if err := json.Unmarshal([]byte(readString(t, path)), &saved); err != nil {
+		t.Fatal(err)
+	}
+	got := saved.Projects["beta"].Path
+	if !filepath.IsAbs(got) || filepath.Base(got) != "notes" || !sameDir(filepath.Dir(got), b.repo) {
+		t.Errorf("reattached path = %q", got)
 	}
 }
 

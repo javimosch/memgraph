@@ -248,9 +248,11 @@ func handleProjects(cfg *Config) {
 		return
 	}
 
+	// Local attachments can need attention even without any Git scopes.
+	warnings := reg.registryWarnings()
 	projectsDir := filepath.Join(getGlobalMemgraphDir(), "projects")
 	entries, err := os.ReadDir(projectsDir)
-	if err != nil {
+	if err != nil && !(os.IsNotExist(err) && len(warnings) > 0) {
 		if jsonOutput {
 			errorResponse(92, "resource_not_found", "No projects directory found. Run 'memgraph init' in a repo first.", false)
 		} else {
@@ -268,7 +270,7 @@ func handleProjects(cfg *Config) {
 		registryScopes[scope] = name
 	}
 
-	var scopes []projectScope
+	scopes := []projectScope{}
 	for _, entry := range entries {
 		if !entry.IsDir() {
 			continue
@@ -310,7 +312,6 @@ func handleProjects(cfg *Config) {
 	// remote metadata that cannot (Path alone drives resolution). Both
 	// belong in this listing — warnings so the operator sees real
 	// conflicts, drift so 'projects --repair' has something to fix (#22).
-	warnings := reg.registryWarnings()
 	if warnings == nil {
 		warnings = []string{}
 	}
@@ -329,7 +330,7 @@ func handleProjects(cfg *Config) {
 		return
 	}
 
-	if len(scopes) == 0 {
+	if len(scopes) == 0 && len(warnings) == 0 {
 		fmt.Println("No project scopes found. Run 'memgraph init' in a git repo to create one.")
 		return
 	}
@@ -370,14 +371,8 @@ func repairProjects(reg *ProjectRegistry) {
 	}
 
 	if jsonOutput {
-		status := "clean"
-		if len(res.Repaired) > 0 {
-			status = "repaired"
-		} else if len(res.Skipped) > 0 {
-			status = "needs_manual"
-		}
 		successResponse(map[string]any{
-			"status":   status,
+			"status":   res.status(),
 			"repaired": res.Repaired,
 			"skipped":  res.Skipped,
 		})
@@ -392,6 +387,10 @@ func repairProjects(reg *ProjectRegistry) {
 		fmt.Printf("Repaired %q: remote is now %q (its memory dir's scope)\n", name, reg.Projects[name].Remote)
 	}
 	for _, name := range res.Skipped {
+		if _, err := reg.lookup(name); err != nil {
+			fmt.Printf("Skipped %s\n", err)
+			continue
+		}
 		fmt.Printf("Skipped %q: scope %q also exists on disk — pick one with 'memgraph attach %s --from-scope <scope>'\n", name, reg.Projects[name].Remote, name)
 	}
 }
@@ -484,7 +483,11 @@ func handleAttach(cfg *Config, reg *ProjectRegistry, command string) {
 		os.Exit(92)
 	}
 
-	reg.register(name, memDir, remoteScope)
+	memDir, err := reg.register(name, memDir, remoteScope)
+	if err != nil {
+		errorResponse(92, "invalid_project", err.Error(), false)
+		os.Exit(92)
+	}
 	if err := reg.save(); err != nil {
 		errorResponse(110, "save_error", fmt.Sprintf("Failed to save registry: %v", err), false)
 		os.Exit(110)

@@ -18,7 +18,10 @@ func mcpRecall(cfg *Config, args map[string]any) string {
 	}
 
 	projectName := mcpGetString(args, "project")
-	cfg = resolveMCPConfig(cfg, projectName)
+	cfg, err := resolveMCPConfig(cfg, projectName)
+	if err != nil {
+		return "Error: " + err.Error()
+	}
 
 	format := mcpGetString(args, "format")
 	if format == "" {
@@ -79,7 +82,10 @@ func mcpRead(cfg *Config, args map[string]any) string {
 	}
 	slug := mcpGetString(args, "slug")
 	projectName := mcpGetString(args, "project")
-	cfg = resolveMCPConfig(cfg, projectName)
+	cfg, err := resolveMCPConfig(cfg, projectName)
+	if err != nil {
+		return "Error: " + err.Error()
+	}
 
 	filePath, found := findMemoryFileByID(cfg.MemoryDir, id)
 	if !found {
@@ -206,7 +212,10 @@ func mcpSave(cfg *Config, args map[string]any) string {
 // mcpList implements the memgraph_list tool.
 func mcpList(cfg *Config, args map[string]any) string {
 	projectName := mcpGetString(args, "project")
-	cfg = resolveMCPConfig(cfg, projectName)
+	cfg, err := resolveMCPConfig(cfg, projectName)
+	if err != nil {
+		return "Error: " + err.Error()
+	}
 
 	session := mcpGetString(args, "session")
 	tags := mcpGetStringSlice(args, "tags")
@@ -361,7 +370,10 @@ func mcpDelete(cfg *Config, args map[string]any) string {
 // mcpSessions implements the memgraph_sessions tool.
 func mcpSessions(cfg *Config, args map[string]any) string {
 	projectName := mcpGetString(args, "project")
-	cfg = resolveMCPConfig(cfg, projectName)
+	cfg, err := resolveMCPConfig(cfg, projectName)
+	if err != nil {
+		return "Error: " + err.Error()
+	}
 
 	memories, err := loadMemories(cfg.MemoryDir)
 	if err != nil {
