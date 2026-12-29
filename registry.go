@@ -121,41 +121,54 @@ func sameDir(a, b string) bool {
 // moveRefusal says why name must not be pointed at dir: it belongs to another
 // folder that is still there. It returns "" when attaching is safe.
 func (reg *ProjectRegistry) moveRefusal(name, dir string) string {
-	entry, taken := reg.Projects[name]
-	if !taken || sameDir(entry.Path, dir) || !dirExists(entry.Path) {
+	old, err := reg.lookup(name)
+	if err != nil {
+		return err.Error()
+	}
+	if old == "" || sameDir(old, dir) || !dirExists(old) {
 		return ""
 	}
-	return fmt.Sprintf("project %q already names %s, so nothing was changed; to move the name run 'memgraph attach %s --force' with the same options", name, entry.Path, name)
+	return fmt.Sprintf("project %q already names %s, so nothing was changed; to move the name run 'memgraph attach %s --force' with the same options", name, old, name)
 }
 
 // registerIfNew gives dir the name, unless the name is taken.
 func registerIfNew(name, dir string) error {
 	reg := loadRegistry()
 	defer reg.lockForChange()()
-	if reg.lookup(name) != "" {
+	if _, taken := reg.Projects[name]; taken {
 		return nil
 	}
-	reg.register(name, dir, scopeForMemoryDir(dir))
+	if _, err := reg.register(name, dir, scopeForMemoryDir(dir)); err != nil {
+		return err
+	}
 	return reg.save()
 }
 
-// lookup resolves a project name to a memory dir path.
-// Returns empty string if not found.
-func (reg *ProjectRegistry) lookup(name string) string {
+// A relative path in an old registry has lost its original working directory.
+// Treating it as a miss would fall back to a different project's directory.
+func (reg *ProjectRegistry) lookup(name string) (string, error) {
 	entry, ok := reg.Projects[name]
 	if !ok {
-		return ""
+		return "", nil
 	}
-	return entry.Path
+	if !filepath.IsAbs(entry.Path) {
+		return "", fmt.Errorf("project %q has a relative registry path %q. Run 'memgraph attach %s --memory-dir <absolute-path> --force' with the original memory directory", name, entry.Path, name)
+	}
+	return entry.Path, nil
 }
 
-// register adds or updates a project in the registry.
-func (reg *ProjectRegistry) register(name, memDir, remoteScope string) {
+// register records the directory at attach time and returns the stored path.
+func (reg *ProjectRegistry) register(name, memDir, remoteScope string) (string, error) {
+	dir, err := filepath.Abs(memDir)
+	if err != nil {
+		return "", fmt.Errorf("cannot resolve memory directory %q: %w", memDir, err)
+	}
 	reg.Projects[name] = ProjectEntry{
-		Path:    memDir,
+		Path:    dir,
 		Remote:  remoteScope,
 		Created: time.Now(),
 	}
+	return dir, nil
 }
 
 // unregister removes a project from the registry.
@@ -251,6 +264,10 @@ func (reg *ProjectRegistry) registryWarnings() []string {
 	projectsDir := filepath.Join(getGlobalMemgraphDir(), "projects")
 	var warnings []string
 	for name, entry := range reg.Projects {
+		if _, err := reg.lookup(name); err != nil {
+			warnings = append(warnings, err.Error())
+			continue
+		}
 		if entry.Remote != "" && entry.Remote != scopeForMemoryDir(entry.Path) {
 			remoteMem := filepath.Join(projectsDir, entry.Remote, "memory")
 			if dirExists(remoteMem) && filepath.Clean(remoteMem) != filepath.Clean(entry.Path) {
@@ -275,6 +292,9 @@ func (reg *ProjectRegistry) registryDrift() []string {
 	projectsDir := filepath.Join(getGlobalMemgraphDir(), "projects")
 	var drift []string
 	for name, entry := range reg.Projects {
+		if !filepath.IsAbs(entry.Path) {
+			continue
+		}
 		scope := scopeForMemoryDir(entry.Path)
 		if entry.Remote == "" || entry.Remote == scope {
 			continue
@@ -291,7 +311,17 @@ func (reg *ProjectRegistry) registryDrift() []string {
 // repairResult reports what repairRegistry did.
 type repairResult struct {
 	Repaired []string `json:"repaired"` // aliases whose remote was normalized to the real scope
-	Skipped  []string `json:"skipped"`  // aliases needing a manual decision (live remote scope)
+	Skipped  []string `json:"skipped"`  // aliases needing a manual decision
+}
+
+func (r repairResult) status() string {
+	if len(r.Repaired) > 0 {
+		return "repaired"
+	}
+	if len(r.Skipped) > 0 {
+		return "needs_manual"
+	}
+	return "clean"
 }
 
 // repairRegistry normalizes drifted remote metadata in place. When the
@@ -304,6 +334,10 @@ func (reg *ProjectRegistry) repairRegistry() repairResult {
 	projectsDir := filepath.Join(getGlobalMemgraphDir(), "projects")
 	res := repairResult{Repaired: []string{}, Skipped: []string{}}
 	for name, entry := range reg.Projects {
+		if !filepath.IsAbs(entry.Path) {
+			res.Skipped = append(res.Skipped, name)
+			continue
+		}
 		scope := scopeForMemoryDir(entry.Path)
 		if entry.Remote == "" || entry.Remote == scope {
 			continue
@@ -339,16 +373,16 @@ func inferProjectName(scope string) string {
 
 // resolveProjectName resolves --project <name> to a memory dir.
 // Checks registry first, then falls back to scope dir matching.
-func resolveProjectName(cfg *Config, reg *ProjectRegistry, name string) string {
+func resolveProjectName(reg *ProjectRegistry, name string) (string, error) {
 	// 1. Registry lookup (explicit registration)
-	if dir := reg.lookup(name); dir != "" {
-		return dir
+	if dir, err := reg.lookup(name); err != nil || dir != "" {
+		return dir, err
 	}
 	// 2. Try matching scope dirs by inferred name
 	if dirs := scopeDirsNamed(name); len(dirs) > 0 {
-		return dirs[0]
+		return dirs[0], nil
 	}
-	return ""
+	return "", nil
 }
 
 // scopeDirsNamed lists the memory dirs of the scopes whose inferred name is name.

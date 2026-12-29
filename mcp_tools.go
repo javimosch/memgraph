@@ -150,19 +150,23 @@ func mcpToolError(message string) jsonrpcMessage {
 // resolveMCPConfig resolves the memory dir for MCP tool calls.
 // If a project name is provided, resolves via registry. Otherwise uses
 // git-based scoping (or the default config).
-func resolveMCPConfig(cfg *Config, projectName string) *Config {
+func resolveMCPConfig(cfg *Config, projectName string) (*Config, error) {
 	if projectName == "" {
-		return cfg
+		return cfg, nil
 	}
 	reg := loadRegistry()
-	if dir := resolveProjectName(cfg, reg, projectName); dir != "" {
+	dir, err := resolveProjectName(reg, projectName)
+	if err != nil {
+		return nil, err
+	}
+	if dir != "" {
 		return &Config{
 			MemoryDir:     dir,
 			GlobalConfig:  cfg.GlobalConfig,
 			ScopeResolved: true,
-		}
+		}, nil
 	}
-	return cfg
+	return cfg, nil
 }
 
 // resolveWriteConfig is resolveMCPConfig for a tool that changes memories. It
@@ -173,7 +177,7 @@ func resolveWriteConfig(cfg *Config, projectName string) (*Config, error) {
 			return nil, err
 		}
 	}
-	return resolveMCPConfig(cfg, projectName), nil
+	return resolveMCPConfig(cfg, projectName)
 }
 
 // mcpGetString extracts a string arg, returning "" if missing.

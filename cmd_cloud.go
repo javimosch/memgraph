@@ -567,7 +567,12 @@ func handleCloud(cfg *Config) {
 		}
 		dir := memoryDir
 		if dir == "" {
-			if dir = loadRegistry().lookup(project); dir == "" {
+			var err error
+			dir, err = loadRegistry().lookup(project)
+			if err != nil {
+				cloudFail(92, "invalid_project", err)
+			}
+			if dir == "" {
 				dir = filepath.Join(getGlobalMemgraphDir(), "projects", project, "memory")
 			}
 		}

@@ -104,7 +104,10 @@ func mcpVerify(cfg *Config, args map[string]any) string {
 			return "Error: " + err.Error()
 		}
 	}
-	cfg = resolveMCPConfig(cfg, mcpGetString(args, "project"))
+	cfg, err := resolveMCPConfig(cfg, mcpGetString(args, "project"))
+	if err != nil {
+		return "Error: " + err.Error()
+	}
 
 	all, err := loadMemories(cfg.MemoryDir)
 	if err != nil {
@@ -169,7 +172,10 @@ func mcpVerify(cfg *Config, args map[string]any) string {
 }
 
 func mcpLedger(cfg *Config, args map[string]any) string {
-	cfg = resolveMCPConfig(cfg, mcpGetString(args, "project"))
+	cfg, err := resolveMCPConfig(cfg, mcpGetString(args, "project"))
+	if err != nil {
+		return "Error: " + err.Error()
+	}
 
 	entries, err := readLedger(cfg)
 	if err != nil {

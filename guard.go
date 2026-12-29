@@ -94,12 +94,14 @@ func checkWriteProject(cfg *Config, reg *ProjectRegistry, name string) error {
 	if reg.damaged != nil {
 		return fmt.Errorf("nothing was done: %w", reg.damaged)
 	}
-	if reg.lookup(name) == "" {
-		if dirs := scopeDirsNamed(name); len(dirs) > 1 {
-			return fmt.Errorf("%q is not registered and matches more than one folder, so nothing was done: %s; register the one you mean with 'memgraph attach %s --from-scope <scope>'", name, strings.Join(dirs, ", "), name)
-		}
+	if dir, err := reg.lookup(name); err != nil || dir != "" {
+		return err
 	}
-	if resolveProjectName(cfg, reg, name) != "" {
+	dirs := scopeDirsNamed(name)
+	if len(dirs) > 1 {
+		return fmt.Errorf("%q is not registered and matches more than one folder, so nothing was done: %s; register the one you mean with 'memgraph attach %s --from-scope <scope>'", name, strings.Join(dirs, ", "), name)
+	}
+	if len(dirs) == 1 {
 		return nil
 	}
 	if cfg.ProjectRoot != "" && (name == filepath.Base(cfg.ProjectRoot) || name == inferProjectName(scopeForMemoryDir(cfg.MemoryDir))) {

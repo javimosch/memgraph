@@ -187,7 +187,12 @@ func main() {
 		// Check if --project was passed and resolve via registry
 		_, opts := parseCommandArgs(os.Args[2:])
 		if opts.ProjectSet && opts.Project != "" {
-			if dir := resolveProjectName(&cfg, reg, opts.Project); dir != "" {
+			dir, err := resolveProjectName(reg, opts.Project)
+			if err != nil {
+				errorResponse(92, "invalid_project", err.Error(), false)
+				os.Exit(92)
+			}
+			if dir != "" {
 				cfg.MemoryDir = dir
 				cfg.ScopeResolved = true
 			} else {

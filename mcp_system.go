@@ -24,16 +24,17 @@ func mcpProjects(cfg *Config, args map[string]any) string {
 			}
 		}
 		out, _ := json.Marshal(map[string]any{
-			"status":   "repaired",
+			"status":   res.status(),
 			"repaired": res.Repaired,
 			"skipped":  res.Skipped,
 		})
 		return string(out)
 	}
 
+	warnings := reg.registryWarnings()
 	projectsDir := filepath.Join(getGlobalMemgraphDir(), "projects")
 	entries, err := os.ReadDir(projectsDir)
-	if err != nil {
+	if err != nil && !(os.IsNotExist(err) && len(warnings) > 0) {
 		return "No projects found."
 	}
 
@@ -63,14 +64,14 @@ func mcpProjects(cfg *Config, args map[string]any) string {
 		count++
 	}
 
-	if count == 0 {
+	if count == 0 && len(warnings) == 0 {
 		return "No projects found."
 	}
 
 	// Same split as the CLI listing: warnings can misroute writes, drift is
 	// stale remote metadata that cannot (#22).
 	var notes []string
-	for _, w := range reg.registryWarnings() {
+	for _, w := range warnings {
 		notes = append(notes, "Warning: "+w)
 	}
 	for _, d := range reg.registryDrift() {
@@ -88,7 +89,10 @@ func mcpProjects(cfg *Config, args map[string]any) string {
 // mcpProfile implements the memgraph_profile tool.
 func mcpProfile(cfg *Config, args map[string]any) string {
 	projectName := mcpGetString(args, "project")
-	cfg = resolveMCPConfig(cfg, projectName)
+	cfg, err := resolveMCPConfig(cfg, projectName)
+	if err != nil {
+		return "Error: " + err.Error()
+	}
 	sessionFilter := mcpGetString(args, "session")
 
 	memories, err := loadMemories(cfg.MemoryDir)
@@ -148,7 +152,10 @@ func mcpProfile(cfg *Config, args map[string]any) string {
 // mcpStatus implements the memgraph_status tool.
 func mcpStatus(cfg *Config, args map[string]any) string {
 	projectName := mcpGetString(args, "project")
-	cfg = resolveMCPConfig(cfg, projectName)
+	cfg, err := resolveMCPConfig(cfg, projectName)
+	if err != nil {
+		return "Error: " + err.Error()
+	}
 
 	memoryPath := cfg.MemoryDir
 	if _, err := os.Stat(memoryPath); os.IsNotExist(err) {
@@ -180,7 +187,10 @@ func mcpStatus(cfg *Config, args map[string]any) string {
 // mcpConfig implements the memgraph_config tool.
 func mcpConfig(cfg *Config, args map[string]any) string {
 	projectName := mcpGetString(args, "project")
-	cfg = resolveMCPConfig(cfg, projectName)
+	cfg, err := resolveMCPConfig(cfg, projectName)
+	if err != nil {
+		return "Error: " + err.Error()
+	}
 
 	globalDir := getGlobalMemgraphDir()
 	out, _ := json.Marshal(map[string]any{
@@ -231,7 +241,10 @@ func mcpAttach(cfg *Config, args map[string]any) string {
 		if refusal := reg.moveRefusal(name, scopeDir); refusal != "" {
 			return "Error: " + refusal + " (a person does this on the command line)"
 		}
-		reg.register(name, scopeDir, fromScope)
+		scopeDir, err := reg.register(name, scopeDir, fromScope)
+		if err != nil {
+			return "Error: " + err.Error()
+		}
 		if err := reg.save(); err != nil {
 			return fmt.Sprintf("Failed to save registry: %v", err)
 		}
@@ -251,7 +264,10 @@ func mcpAttach(cfg *Config, args map[string]any) string {
 		if refusal := reg.moveRefusal(name, scopeDir); refusal != "" {
 			return "Error: " + refusal + " (a person does this on the command line)"
 		}
-		reg.register(name, scopeDir, scopeName)
+		scopeDir, err := reg.register(name, scopeDir, scopeName)
+		if err != nil {
+			return "Error: " + err.Error()
+		}
 		if err := reg.save(); err != nil {
 			return fmt.Sprintf("Failed to save registry: %v", err)
 		}
@@ -265,7 +281,6 @@ func mcpAttach(cfg *Config, args map[string]any) string {
 		return string(out)
 	}
 }
-
 
 // mcpDetach implements the detach admin command: it unregisters a project name.
 // Memory files are always kept.
