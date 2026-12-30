@@ -155,7 +155,7 @@ memgraph remember "Use real database instances in tests, not mocks" --type feedb
 # Recall memories
 memgraph recall "database" --json
 
-# List memories
+# List newest first, breaking ties by ID (ascending) before applying --limit
 memgraph list
 ```
 

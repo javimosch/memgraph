@@ -14,6 +14,15 @@ import (
 	"time"
 )
 
+func sortMemoriesForList(memories []Memory) {
+	sort.Slice(memories, func(i, j int) bool {
+		if memories[i].Created.Equal(memories[j].Created) {
+			return memories[i].ID < memories[j].ID
+		}
+		return memories[i].Created.After(memories[j].Created)
+	})
+}
+
 func handleList(cfg *Config) {
 	_, opts := parseCommandArgs(os.Args[2:])
 
@@ -47,9 +56,7 @@ func handleList(cfg *Config) {
 		}
 		memories = append(memories, memory)
 	}
-	sort.Slice(memories, func(i, j int) bool {
-		return memories[i].Created.After(memories[j].Created)
-	})
+	sortMemoriesForList(memories)
 	if opts.Limit > 0 && len(memories) > opts.Limit {
 		memories = memories[:opts.Limit]
 	}

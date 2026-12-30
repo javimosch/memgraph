@@ -235,9 +235,7 @@ func mcpList(cfg *Config, args map[string]any) string {
 		}
 		memories = append(memories, memory)
 	}
-	sort.Slice(memories, func(i, j int) bool {
-		return memories[i].Created.After(memories[j].Created)
-	})
+	sortMemoriesForList(memories)
 	if limit > 0 && len(memories) > limit {
 		memories = memories[:limit]
 	}
